@@ -13,8 +13,8 @@
 //! # Example
 //!
 //! ```no_run
-//! use gpui::{App, Application, Context, Render, Window, WindowOptions, div, prelude::*};
-//! use gpui_video_player::{Video, video};
+//! use gpui::{App, Context, Render, Window, WindowOptions, div, prelude::*};
+//! use gpui_video_player::{PreparedVideo, Video, video};
 //! use std::path::PathBuf;
 //! use url::Url;
 //!
@@ -32,20 +32,23 @@
 //!             .child(
 //!                 video(self.video.clone())
 //!                     .id("main-video")
-//!                     .buffer_capacity(30)
+//!                     .buffer_capacity(2)
 //!             )
 //!     }
 //! }
 //!
 //! fn main() {
-//!     Application::new().run(|cx: &mut App| {
-//!         let uri = Url::from_file_path(
-//!             PathBuf::from("./video.mp4")
-//!         ).expect("invalid file path");
+//!     let uri = Url::from_file_path(
+//!         PathBuf::from("./video.mp4")
+//!     ).expect("invalid file path");
+//!     let PreparedVideo { video, events: _ } = Video::prepare(&uri)
+//!         .expect("failed to start preparation")
+//!         .wait_blocking()
+//!         .expect("failed to prepare video");
 //!
-//!         cx.open_window(WindowOptions::default(), |_, cx| {
-//!             let video = Video::new(&uri).expect("failed to create video");
-//!             cx.new(|_| VideoPlayer { video })
+//!     gpui_platform::application().run(move |cx: &mut App| {
+//!         cx.open_window(WindowOptions::default(), move |_, cx| {
+//!             cx.new(|_| VideoPlayer { video: video.clone() })
 //!         }).unwrap();
 //!     });
 //! }
@@ -59,10 +62,10 @@
 //! # use gpui_video_player::Video;
 //! # use url::Url;
 //! # let uri = Url::parse("file:///video.mp4").unwrap();
-//! # let video = Video::new(&uri).unwrap();
+//! # let video = Video::prepare(&uri).unwrap().wait_blocking().unwrap().video;
 //! use std::time::Duration;
 //!
-//! video.set_paused(true);              // Pause playback
+//! video.set_paused(true).ok();          // Pause playback
 //! video.seek(Duration::from_secs(30), false).ok(); // Seek to 30s
 //! video.set_volume(0.5);               // Set volume to 50%
 //! video.set_speed(1.5).ok();           // Play at 1.5x speed
@@ -75,8 +78,11 @@ mod error;
 mod video;
 
 pub use element::{VideoElement, video};
-pub use error::Error;
-pub use video::{Position, Video, VideoOptions};
+pub use error::{Error, VideoRuntimeProblem};
+pub use video::{
+    DecoderPolicy, Position, PreparedVideo, Video, VideoEvent, VideoEventReceiver, VideoOptions,
+    VideoPreparation, VideoStop,
+};
 
 // Re-export commonly used types
 pub use gstreamer as gst;

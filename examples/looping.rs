@@ -1,4 +1,4 @@
-use gpui::{App, Application, Context, Render, Window, WindowOptions, div, prelude::*};
+use gpui::{App, Context, Render, Window, WindowOptions, div, prelude::*};
 use gpui_video_player::{Video, VideoOptions, video};
 use std::path::PathBuf;
 use url::Url;
@@ -26,25 +26,27 @@ impl Render for LoopingExample {
 
 fn main() {
     env_logger::init();
-    Application::new().run(|cx: &mut App| {
-        let uri = Url::from_file_path(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("./assets/test1.mp4"),
-        )
-        .expect("invalid file path");
+    let uri =
+        Url::from_file_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("./assets/test1.mp4"))
+            .expect("invalid file path");
+    let options = VideoOptions {
+        looping: Some(true),
+        ..VideoOptions::default()
+    };
+    let video = Video::prepare_with_options(&uri, options)
+        .expect("failed to start video preparation")
+        .wait_blocking()
+        .expect("failed to prepare video")
+        .video;
+    video.set_paused(false).expect("failed to start video");
 
+    gpui_platform::application().run(move |cx: &mut App| {
         cx.open_window(
             WindowOptions {
                 focus: true,
                 ..Default::default()
             },
-            |_, cx| {
-                let options = VideoOptions {
-                    looping: Some(true),
-                    ..VideoOptions::default()
-                };
-                let video = Video::new_with_options(&uri, options).expect("failed to create video");
-                cx.new(|_| LoopingExample::new(video))
-            },
+            move |_, cx| cx.new(|_| LoopingExample::new(video.clone())),
         )
         .unwrap();
         cx.activate(true);

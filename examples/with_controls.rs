@@ -1,7 +1,4 @@
-use gpui::{
-    App, Application, Context, CursorStyle, Render, Window, WindowOptions, div, prelude::*,
-};
-use gpui_component::button::Button;
+use gpui::{App, Context, CursorStyle, Render, Window, WindowOptions, div, prelude::*};
 use gpui_video_player::{Video, video};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -22,10 +19,10 @@ impl WithControlsExample {
 
     fn click_allowed(&mut self) -> bool {
         let now = Instant::now();
-        if let Some(prev) = self.last_click {
-            if now.saturating_duration_since(prev) < Duration::from_millis(250) {
-                return false;
-            }
+        if let Some(prev) = self.last_click
+            && now.saturating_duration_since(prev) < Duration::from_millis(250)
+        {
+            return false;
         }
         self.last_click = Some(now);
         true
@@ -37,8 +34,9 @@ impl Render for WithControlsExample {
         let is_paused = self.video.paused();
         let play_label = if is_paused { "▶️" } else { "⏸️" };
 
-        let back_5s = Button::new("back-5s")
-            .label("⏪")
+        let back_5s = div()
+            .id("back-5s")
+            .child("⏪")
             .cursor(CursorStyle::PointingHand)
             .on_click(cx.listener(|this: &mut Self, _event, _window, cx| {
                 if !this.click_allowed() {
@@ -50,7 +48,9 @@ impl Render for WithControlsExample {
                 cx.spawn(async move |handle, cx| {
                     handle
                         .update(cx, |this, cx| {
-                            let _ = this.video.seek(new_pos, false);
+                            if let Err(error) = this.video.seek(new_pos, false) {
+                                log::error!("failed to seek video: {error}");
+                            }
                             cx.notify();
                         })
                         .ok();
@@ -58,20 +58,24 @@ impl Render for WithControlsExample {
                 .detach();
             }));
 
-        let play_pause = Button::new("play-pause")
-            .label(play_label)
+        let play_pause = div()
+            .id("play-pause")
+            .child(play_label)
             .cursor(CursorStyle::PointingHand)
             .on_click(cx.listener(|this: &mut Self, _event, _window, cx| {
                 if !this.click_allowed() {
                     return;
                 }
                 let paused = this.video.paused();
-                this.video.set_paused(!paused);
+                if let Err(error) = this.video.set_paused(!paused) {
+                    log::error!("failed to change playback state: {error}");
+                }
                 cx.notify();
             }));
 
-        let forward_5s = Button::new("forward-5s")
-            .label("⏩")
+        let forward_5s = div()
+            .id("forward-5s")
+            .child("⏩")
             .cursor(CursorStyle::PointingHand)
             .on_click(cx.listener(|this: &mut Self, _event, _window, cx| {
                 if !this.click_allowed() {
@@ -85,7 +89,9 @@ impl Render for WithControlsExample {
                 cx.spawn(async move |handle, cx| {
                     handle
                         .update(cx, |this, cx| {
-                            let _ = this.video.seek(new_pos, false);
+                            if let Err(error) = this.video.seek(new_pos, false) {
+                                log::error!("failed to seek video: {error}");
+                            }
                             cx.notify();
                         })
                         .ok();
@@ -104,7 +110,7 @@ impl Render for WithControlsExample {
                     .child(
                         video(self.video.clone())
                             .id("controlled-video")
-                            .buffer_capacity(3),
+                            .buffer_capacity(2),
                     )
                     .child(
                         div()
@@ -129,24 +135,25 @@ impl Render for WithControlsExample {
 
 fn main() {
     env_logger::init();
-    Application::new().run(|cx: &mut App| {
-        let uri = Url::from_file_path(
-            PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("./assets/test3.mp4"),
-        )
-        .expect("invalid file path");
+    let uri =
+        Url::from_file_path(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("./assets/test3.mp4"))
+            .expect("invalid file path");
+    let video = Video::prepare(&uri)
+        .expect("failed to start video preparation")
+        .wait_blocking()
+        .expect("failed to prepare video")
+        .video;
 
-        let _ = cx.open_window(
+    gpui_platform::application().run(move |cx: &mut App| {
+        if let Err(error) = cx.open_window(
             WindowOptions {
                 focus: true,
                 ..Default::default()
             },
-            |_, cx| {
-                gpui_component::init(cx);
-
-                let video = Video::new(&uri).expect("failed to create video");
-                cx.new(|_| WithControlsExample::new(video))
-            },
-        );
+            move |_, cx| cx.new(|_| WithControlsExample::new(video.clone())),
+        ) {
+            log::error!("failed to open example window: {error}");
+        }
         cx.activate(true);
     });
 }

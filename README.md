@@ -11,8 +11,8 @@ A video player library for [gpui](https://github.com/zed-industries/zed/tree/mai
 This library requires GStreamer and its plugins to be installed on your system. Please refer to the [GStreamer Rust bindings installation guide](https://github.com/sdroege/gstreamer-rs?tab=readme-ov-file#installation) for detailed instructions.
 
 **Minimum Requirements:**
-- GStreamer 1.14+
-- gst-plugins-base 1.14+
+- GStreamer 1.20+
+- gst-plugins-base 1.20+
 - gst-plugins-good (recommended)
 - gst-plugins-bad (recommended for additional codec support)
 
@@ -22,18 +22,20 @@ Add this to your `Cargo.toml`:
 
 ```toml
 [dependencies]
-gpui-video-player = "0.1.0"
+gpui-video-player = { git = "https://github.com/suxiaoshao/gpui-video-player", rev = "<reviewed-fork-commit>" }
 ```
 
-**Note:** This library depends on GPUI, which must be available in your project. The current version requires GPUI from the Zed repository.
+**Note:** Consumers should replace the example revision with the reviewed fork
+commit and keep it exact. This fork is tested against Zed GPUI revision
+`1a246efd7e1b83ab568ec5e3e6c1a43a42e1abba`.
 
 ## Usage
 
 ### Basic Video Playback
 
 ```rust
-use gpui::{App, Application, Context, Render, Window, WindowOptions, div, prelude::*};
-use gpui_video_player::{Video, video};
+use gpui::{App, Context, Render, Window, WindowOptions, div, prelude::*};
+use gpui_video_player::{PreparedVideo, Video, video};
 use std::path::PathBuf;
 use url::Url;
 
@@ -51,26 +53,31 @@ impl Render for VideoPlayer {
             .child(
                 video(self.video.clone())
                     .id("main-video")
-                    .buffer_capacity(30), // Buffer up to 30 frames
+                    .buffer_capacity(2), // The presentation queue is capped at 2
             )
     }
 }
 
 fn main() {
     env_logger::init();
-    Application::new().run(|cx: &mut App| {
-        let uri = Url::from_file_path(
-            PathBuf::from("./path/to/your/video.mp4"),
-        ).expect("invalid file path");
+    let uri = Url::from_file_path(
+        PathBuf::from("./path/to/your/video.mp4"),
+    ).expect("invalid file path");
+    // Production GPUI code should await this handle from an owner-bound async
+    // task. This standalone example waits before GPUI starts.
+    let PreparedVideo { video, events: _ } = Video::prepare(&uri)
+        .expect("failed to spawn preparation")
+        .wait_blocking()
+        .expect("failed to prepare video");
 
+    gpui_platform::application().run(move |cx: &mut App| {
         cx.open_window(
             WindowOptions {
                 focus: true,
                 ..Default::default()
             },
-            |_, cx| {
-                let video = Video::new(&uri).expect("failed to create video");
-                cx.new(|_| VideoPlayer { video })
+            move |_, cx| {
+                cx.new(|_| VideoPlayer { video: video.clone() })
             },
         ).unwrap();
         cx.activate(true);
@@ -85,8 +92,8 @@ use gpui_video_player::Video;
 use std::time::Duration;
 
 // Playback control
-video.set_paused(true);  // Pause
-video.set_paused(false); // Resume
+video.set_paused(true)?;  // Pause
+video.set_paused(false)?; // Resume
 
 // Seeking
 video.seek(Duration::from_secs(30), false)?; // Seek to 30 seconds
@@ -106,15 +113,17 @@ video.set_display_height(Some(600)); // Override height
 ### Advanced Configuration
 
 ```rust
-use gpui_video_player::{Video, VideoOptions, video};
+use gpui_video_player::{DecoderPolicy, Video, VideoOptions, video};
 
 let options = VideoOptions {
-    frame_buffer_capacity: Some(10), // Buffer 10 frames
+    frame_buffer_capacity: Some(2),  // Values above two are clamped
     looping: Some(true),            // Enable looping
     speed: Some(1.5),               // 1.5x speed
+    decoder_policy: DecoderPolicy::Auto,
 };
 
-let video = Video::new_with_options(&uri, options)?;
+let prepared = Video::prepare_with_options(&uri, options)?.wait().await?;
+let video = prepared.video; // Prepared pipelines always start paused.
 ```
 
 ### Looping Playback Example
@@ -122,13 +131,13 @@ let video = Video::new_with_options(&uri, options)?;
 ```rust
 use gpui_video_player::{Video, VideoOptions};
 
-let looped_video = Video::new_with_options(
+let looped_video = Video::prepare_with_options(
     &uri,
     VideoOptions {
         looping: Some(true),
         ..VideoOptions::default()
     },
-)?;
+)?.wait().await?.video;
 
 looped_video.set_looping(true);
 ```
@@ -143,7 +152,7 @@ use gpui_video_player::{VideoElement, video};
 let video_element = video(my_video)
     .id("custom-video")
     .size(px(640.0), px(480.0))  // Set display size
-    .buffer_capacity(5);         // Buffer 5 frames
+    .buffer_capacity(2);         // The presentation queue is capped at 2
 ```
 
 ## API Reference
@@ -152,12 +161,27 @@ let video_element = video(my_video)
 
 The main video player struct with methods for:
 
-- **Playback Control**: `set_paused()`, `paused()`
+- **Lifecycle**: `prepare()`, `prepare_with_options()`, `VideoPreparation::wait()`, `stop()`
+- **Playback Control**: `set_paused()`, `paused()` (prepared videos start paused)
 - **Seeking**: `seek()`, `position()`, `duration()`
 - **Audio**: `set_volume()`, `volume()`, `set_muted()`, `muted()`
 - **Speed**: `set_speed()`, `speed()`
 - **Display**: `display_size()`, `set_display_size()`
 - **Frame Access**: `current_frame_data()`, `take_frame_ready()`
+
+### Lifecycle and events
+
+`Video::prepare*` starts GStreamer preparation on a dedicated thread and returns
+a cancel-on-drop `VideoPreparation`; `cancel()` is also available explicitly.
+Awaiting `wait()` never performs a pipeline state wait on the GPUI foreground
+thread. `PreparedVideo::events` reports typed
+position, frame, EOS, runtime problem, and stopped events.
+
+Dropping the last `Video` requests shutdown and never joins the runtime worker.
+For deterministic teardown, call `video.stop()?` and await the returned
+`VideoStop` from a background task. `DecoderPolicy::SoftwareOnly` uses the
+current playbin instance's `force-sw-decoders` flag; the crate never changes
+GStreamer registry ranks or process environment variables.
 
 ### VideoElement
 

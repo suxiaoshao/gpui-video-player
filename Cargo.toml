@@ -6,7 +6,7 @@ exclude = ["assets"]
 authors = ["nemurubaka <cijiugechu@gmail.com>"]
 description = "A video player library for gpui applications, built on top of GStreamer."
 homepage = "https://github.com/cijiugechu/gpui-video-player"
-repository = "https://github.com/cijiugechu/gpui-video-player"
+repository = "https://github.com/suxiaoshao/gpui-video-player"
 license = "MIT"
 readme = "README.md"
 keywords = ["gpui", "video", "player", "gstreamer"]
@@ -14,24 +14,25 @@ categories = ["multimedia"]
 documentation = "https://docs.rs/gpui-video-player"
 
 [dependencies]
-gpui = "0.2"
-gstreamer = "0.25"
-gstreamer-app = "0.25" # appsink
-gstreamer-base = "0.25" # basesrc
-gstreamer-video = "0.25" # video info/frames (stride-aware copies)
-glib = "0.22" # gobject traits and error type
-log = "0.4"
-thiserror = "2"
-url = "2" # media uri
-parking_lot = "0.12"
-image = { version = "0.25", default-features = false, features = ["png", "gif", "webp"] }
-smallvec = "1"
-yuv = "0.8"
+gpui = { git = "https://github.com/zed-industries/zed", rev = "1a246efd7e1b83ab568ec5e3e6c1a43a42e1abba", version = "=0.2.2" }
+gstreamer = "=0.25.2"
+gstreamer-app = "=0.25.2" # appsink
+gstreamer-base = "=0.25.2" # basesrc
+gstreamer-video = "=0.25.2" # video info/frames (stride-aware copies)
+glib = "=0.22.0" # gobject traits and error type
+async-channel = "2.5.0"
+log = "0.4.29"
+thiserror = "2.0.19"
+url = "2.5.8" # media uri
+parking_lot = "0.12.5"
+image = { version = "0.25.10", default-features = false, features = ["png", "gif", "webp"] }
+smallvec = "1.15.1"
+yuv = "0.8.10"
 
 [target.'cfg(target_os = "macos")'.dependencies]
-core-video = "0.4"
-core-foundation = "0.10"
+core-video = "0.5.2"
+core-foundation = "0.10.0"
 
 [dev-dependencies]
-env_logger = "0.11"
-gpui-component = "0.5"
+env_logger = "0.11.9"
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "1a246efd7e1b83ab568ec5e3e6c1a43a42e1abba", version = "=0.1.0", features = ["font-kit", "runtime_shaders", "wayland", "x11"] }

@@ -36,7 +36,7 @@ Rationale: `paint_surface` is the intended path in GPUI for dynamic video surfac
 
 Yes. We keep these safeguards:
 - `drop=true`, `max-buffers=3`, `enable-last-sample=false` on the appsink.
-- Enforced both in the `playbin` pipeline string and the custom‑pipeline constructor.
+- Enforced in every app-owned `playbin` built by asynchronous preparation.
 
 These do not fix the GPU leak (which was in the UI layer) but they:
 - Bound appsink’s internal queue to avoid hidden buffering/latency.
