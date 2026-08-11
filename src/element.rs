@@ -11,7 +11,8 @@ use core_video::pixel_buffer::{CVPixelBuffer, kCVPixelFormatType_420YpCbCr8BiPla
 #[cfg(target_os = "macos")]
 use core_video::r#return::kCVReturnSuccess;
 use gpui::{
-    Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, Window,
+    Element, ElementId, GlobalElementId, InspectorElementId, IntoElement, LayoutId, Refineable,
+    Style, StyleRefinement, Styled, Window,
 };
 use std::sync::Arc;
 use yuv::{YuvBiPlanarImage, YuvConversionMode, YuvRange, YuvStandardMatrix, yuv_nv12_to_bgra};
@@ -22,6 +23,7 @@ pub struct VideoElement {
     display_width: Option<gpui::Pixels>,
     display_height: Option<gpui::Pixels>,
     element_id: Option<ElementId>,
+    style: StyleRefinement,
 }
 
 impl VideoElement {
@@ -31,6 +33,7 @@ impl VideoElement {
             display_width: None,
             display_height: None,
             element_id: None,
+            style: StyleRefinement::default(),
         }
     }
 
@@ -334,6 +337,12 @@ impl VideoElement {
     }
 }
 
+impl Styled for VideoElement {
+    fn style(&mut self) -> &mut StyleRefinement {
+        &mut self.style
+    }
+}
+
 impl Element for VideoElement {
     type RequestLayoutState = ();
     type PrepaintState = ();
@@ -366,7 +375,7 @@ impl Element for VideoElement {
             }
         }
 
-        let style = gpui::Style {
+        let mut style = Style {
             size: gpui::Size {
                 width: gpui::Length::Definite(gpui::DefiniteLength::Absolute(
                     gpui::AbsoluteLength::Pixels(width),
@@ -377,6 +386,7 @@ impl Element for VideoElement {
             },
             ..Default::default()
         };
+        style.refine(&self.style);
 
         let layout_id = window.request_layout(style, [], cx);
         (layout_id, ())
